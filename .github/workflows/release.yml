@@ -1,0 +1,51 @@
+name: Publish release
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read the version from the plugin header
+        id: v
+        run: |
+          VERSION=$(grep -m1 -E '^[[:space:]]*\*[[:space:]]*Version:' cr-teaching-schedule.php \
+            | sed -E 's/.*Version:[[:space:]]*//' | tr -d '[:space:]')
+          if [ -z "$VERSION" ]; then echo "No version found"; exit 1; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Has this version already been released?
+        id: check
+        run: |
+          if git rev-parse "v${{ steps.v.outputs.version }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the installable zip
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          mkdir -p build/cr-teaching-schedule
+          rsync -a --exclude '.git' --exclude '.github' --exclude 'build' \
+            --exclude '.gitignore' ./ build/cr-teaching-schedule/
+          cd build && zip -r ../cr-teaching-schedule.zip cr-teaching-schedule
+
+      - name: Publish
+        if: steps.check.outputs.exists == 'false'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.version }}
+          name: ${{ steps.v.outputs.version }}
+          files: cr-teaching-schedule.zip
+          generate_release_notes: true
