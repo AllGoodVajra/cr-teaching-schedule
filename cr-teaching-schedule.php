@@ -5,7 +5,7 @@
  * GitHub Plugin URI: AllGoodVajra/cr-teaching-schedule
  * Update URI:        https://github.com/AllGoodVajra/cr-teaching-schedule
  * Description:       One Elementor widget that turns the Schedule content type into a readable year: teachings grouped under country and city headings, each shown as an accordion row that opens to its full details, plus an itinerary sidebar and instant search and sort. The rows are drawn by the widget itself from the JetEngine Schedule data, so no listing template is needed, and every part is styleable from the Style tab.
- * Version:           1.3.0
+ * Version:           1.3.1
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Built for chamtrul-rinpoche.com
@@ -24,6 +24,8 @@
  *    the Style tab.
  *
  * ---------------------------------------------------------------------------
+ * 1.3.1: first version delivered through the GitHub updater (no code change).
+ *
  * WHAT CHANGED IN 1.3.0
  *
  * Updates now come from GitHub (AllGoodVajra/cr-teaching-schedule): a new
@@ -48,7 +50,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CR_TEACHING_SCHEDULE_VERSION', '1.3.0' );
+define( 'CR_TEACHING_SCHEDULE_VERSION', '1.3.1' );
 
 /* ========================================================================== *
  * 0. BLACK BOX RECORDER
