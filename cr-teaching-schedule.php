@@ -5,7 +5,7 @@
  * GitHub Plugin URI: AllGoodVajra/cr-teaching-schedule
  * Update URI:        https://github.com/AllGoodVajra/cr-teaching-schedule
  * Description:       One Elementor widget that turns the Schedule content type into a readable year: teachings grouped under country and city headings, each shown as an accordion row that opens to its full details, plus an itinerary sidebar and instant search and sort. The rows are drawn by the widget itself from the JetEngine Schedule data, so no listing template is needed, and every part is styleable from the Style tab.
- * Version:           1.3.1
+ * Version:           1.4.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Built for chamtrul-rinpoche.com
@@ -24,6 +24,10 @@
  *    the Style tab.
  *
  * ---------------------------------------------------------------------------
+ * 1.4.0: "To be announced" blocks (Content tab > To be announced): a heading
+ *        such as "Europe" with a "Dates to be announced" label and a short
+ *        text, placed in the year by date and listed in the itinerary.
+ *
  * 1.3.1: first version delivered through the GitHub updater (no code change).
  *
  * WHAT CHANGED IN 1.3.0
@@ -50,7 +54,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CR_TEACHING_SCHEDULE_VERSION', '1.3.1' );
+define( 'CR_TEACHING_SCHEDULE_VERSION', '1.4.0' );
 
 /* ========================================================================== *
  * 0. BLACK BOX RECORDER
@@ -154,6 +158,9 @@ if ( ! function_exists( 'cr_sched_assets' ) ) {
 .cr-sched .cr-sched__heading-meta{ display:inline-flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
 .cr-sched .cr-sched__range{ display:inline-block; font-size:13px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:#73022D; background:#F7E9EE; padding:7px 14px; border-radius:999px; }
 .cr-sched .cr-sched__count{ display:inline-block; font-size:13px; color:#6B625C; }
+.cr-sched .cr-sched__range--tba{ color:#6B4A00; background:#FDF0D2; }
+.cr-sched .cr-sched__tba{ padding:18px 8px; border-bottom:1px solid #ECE4DC; }
+.cr-sched .cr-sched__tba-text{ margin:0; font-size:14px; line-height:1.5; color:#6B625C; }
 .cr-sched .cr-sched__cards{ display:flex; flex-direction:column; }
 .cr-sched .cr-sched__city{ display:block; scroll-margin-top:100px; }
 .cr-sched .cr-sched__city[hidden]{ display:none !important; }
@@ -320,6 +327,12 @@ CSS;
 			var anyVisible = false;
 
 			groups.forEach(function(group){
+				if(group.getAttribute("data-tba") === "1"){
+					// Not a teaching: shown with the full list, hidden while searching.
+					group.hidden = !!q;
+					eachLink(group.id, function(link){ link.classList.toggle("is-empty", !!q); });
+					return;
+				}
 				var shown = 0;
 				Array.prototype.forEach.call(group.querySelectorAll(".cr-sched__card"), function(card){
 					var hit = !q || norm(card.getAttribute("data-search")).indexOf(q) !== -1;
@@ -350,6 +363,36 @@ CSS;
 		}
 
 		function num(el, attr){ return parseInt(el.getAttribute(attr) || "0", 10); }
+
+		/* A "to be announced" block is not in the Schedule data, so a separate
+		   Teaching Itinerary widget cannot know about it. Add its link here,
+		   then put every link in the order of the blocks on the page. */
+		groups.forEach(function(group){
+			if(group.getAttribute("data-tba") !== "1" || group.getAttribute("data-nav") !== "1"){ return; }
+			navs.forEach(function(n){
+				if(n.querySelector('[data-group="' + group.id + '"]')){ return; }
+				var it   = n.classList.contains("cr-itinerary__nav");
+				var link = document.createElement("a");
+				link.className = it ? "cr-itinerary__link" : "cr-sched__nav-link";
+				link.href = "#" + group.id;
+				link.setAttribute("data-group", group.id);
+				var label = document.createElement("span");
+				label.className = it ? "cr-itinerary__label" : "cr-sched__nav-label";
+				label.textContent = group.getAttribute("data-country") || "";
+				link.appendChild(label);
+				var datesClass = it ? "cr-itinerary__dates" : "cr-sched__nav-dates";
+				if(n.querySelector("." + datesClass) && group.getAttribute("data-dates")){
+					var dates = document.createElement("span");
+					dates.className = datesClass;
+					dates.textContent = group.getAttribute("data-dates");
+					link.appendChild(dates);
+				}
+				n.appendChild(link);
+			});
+		});
+		groups.forEach(function(group){
+			eachLink(group.id, function(link, n){ n.appendChild(link); });
+		});
 
 		function applySort(){
 			if(!sort || !main){ return; }
@@ -1833,6 +1876,7 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 					'cr_controls_wording',
 					'cr_controls_sidebar_content',
 					'cr_controls_toolbar_content',
+					'cr_controls_tba',
 					'cr_style_layout',
 					'cr_style_sidebar',
 					'cr_style_toolbar',
@@ -1846,6 +1890,7 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 					'cr_style_panel_text',
 					'cr_style_buttons',
 					'cr_style_notes',
+					'cr_style_tba',
 					'cr_style_empty',
 				);
 
@@ -2744,6 +2789,171 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 				$this->end_controls_section();
 			}
 
+			/** Blocks for a tour whose dates are not known yet ("Europe, to be announced"). */
+			private function cr_controls_tba() {
+
+				$this->cr_section( 'section_tba', __( 'To be announced', 'cr-teaching-schedule' ), false );
+
+				$rep = new \Elementor\Repeater();
+
+				$rep->add_control(
+					'tba_title',
+					array(
+						'label'       => __( 'Heading', 'cr-teaching-schedule' ),
+						'type'        => \Elementor\Controls_Manager::TEXT,
+						'default'     => __( 'Europe', 'cr-teaching-schedule' ),
+						'label_block' => true,
+					)
+				);
+
+				$rep->add_control(
+					'tba_badge',
+					array(
+						'label'       => __( 'Label beside the heading', 'cr-teaching-schedule' ),
+						'type'        => \Elementor\Controls_Manager::TEXT,
+						'default'     => __( 'Dates to be announced', 'cr-teaching-schedule' ),
+						'label_block' => true,
+					)
+				);
+
+				$rep->add_control(
+					'tba_text',
+					array(
+						'label'       => __( 'Text under the heading', 'cr-teaching-schedule' ),
+						'type'        => \Elementor\Controls_Manager::TEXTAREA,
+						'rows'        => 3,
+						'default'     => __( 'The countries and dates of the Europe tour will be announced here.', 'cr-teaching-schedule' ),
+						'description' => __( 'Leave empty to show only the heading.', 'cr-teaching-schedule' ),
+					)
+				);
+
+				$rep->add_control(
+					'tba_date',
+					array(
+						'label'          => __( 'Place it in the year at', 'cr-teaching-schedule' ),
+						'type'           => \Elementor\Controls_Manager::DATE_TIME,
+						'picker_options' => array( 'enableTime' => false ),
+						'description'    => __( 'The block appears after the teachings that start before this date. Leave empty to put it at the end.', 'cr-teaching-schedule' ),
+					)
+				);
+
+				$rep->add_control(
+					'tba_nav',
+					array(
+						'label'        => __( 'Show it in the itinerary', 'cr-teaching-schedule' ),
+						'type'         => \Elementor\Controls_Manager::SWITCHER,
+						'label_on'     => __( 'Yes', 'cr-teaching-schedule' ),
+						'label_off'    => __( 'No', 'cr-teaching-schedule' ),
+						'return_value' => 'yes',
+						'default'      => 'yes',
+					)
+				);
+
+				$this->add_control(
+					'tba_items',
+					array(
+						'label'       => __( 'Tours still to be announced', 'cr-teaching-schedule' ),
+						'type'        => \Elementor\Controls_Manager::REPEATER,
+						'fields'      => $rep->get_controls(),
+						'default'     => array(),
+						'title_field' => '{{{ tba_title }}}',
+						'description' => __( 'A heading for a tour with no teachings entered yet, such as Europe. It disappears from view while a visitor is searching.', 'cr-teaching-schedule' ),
+					)
+				);
+
+				$this->end_controls_section();
+			}
+
+			private function cr_style_tba() {
+
+				$this->cr_section( 'style_tba', __( 'To be announced', 'cr-teaching-schedule' ) );
+
+				$this->add_control( 'tba_badge_heading', array( 'label' => __( 'Label beside the heading', 'cr-teaching-schedule' ), 'type' => \Elementor\Controls_Manager::HEADING, 'description' => __( 'The heading itself follows the Country heading styles.', 'cr-teaching-schedule' ) ) );
+				$this->cr_part_controls( 'tba_badge', '{{WRAPPER}} .cr-sched__range--tba', array( 'filters' => true ) );
+
+				$this->add_control( 'tba_box_heading', array( 'label' => __( 'Box under the heading', 'cr-teaching-schedule' ), 'type' => \Elementor\Controls_Manager::HEADING, 'separator' => 'before' ) );
+				$this->cr_part_controls( 'tba_box', '{{WRAPPER}} .cr-sched__tba', array( 'typography' => false, 'color' => false ) );
+
+				$this->add_control( 'tba_text_heading', array( 'label' => __( 'Text', 'cr-teaching-schedule' ), 'type' => \Elementor\Controls_Manager::HEADING, 'separator' => 'before' ) );
+				$this->cr_part_controls( 'tba_text', '{{WRAPPER}} .cr-sched__tba-text', array( 'background' => false, 'border' => false, 'radius' => false, 'shadow' => false, 'padding' => false, 'align' => true, 'text_shadow' => true ) );
+
+				$this->end_controls_section();
+			}
+
+			/**
+			 * The "to be announced" blocks as groups, each with the date that
+			 * places it in the year (or the very end when no date is given).
+			 */
+			private function cr_tba_groups( $s ) {
+
+				$out = array();
+
+				if ( empty( $s['tba_items'] ) || ! is_array( $s['tba_items'] ) ) {
+					return $out;
+				}
+
+				foreach ( $s['tba_items'] as $i => $row ) {
+
+					$title = isset( $row['tba_title'] ) ? trim( (string) $row['tba_title'] ) : '';
+
+					if ( '' === $title ) {
+						continue;
+					}
+
+					$when = ! empty( $row['tba_date'] ) ? strtotime( (string) $row['tba_date'] . ' UTC' ) : false;
+					$at   = $when ? (int) $when : 4102444800; // no date: after everything (year 2100)
+
+					$key = 'tba-' . sanitize_title( $title );
+					if ( isset( $out[ $key ] ) ) {
+						$key .= '-' . ( $i + 1 );
+					}
+
+					$out[ $key ] = array(
+						'tba'   => true,
+						'label' => $title,
+						'badge' => isset( $row['tba_badge'] ) ? trim( (string) $row['tba_badge'] ) : '',
+						'text'  => isset( $row['tba_text'] ) ? trim( (string) $row['tba_text'] ) : '',
+						'nav'   => isset( $row['tba_nav'] ) && 'yes' === $row['tba_nav'],
+						'first' => $at,
+						'last'  => $at,
+						'items' => array(),
+					);
+				}
+
+				uasort( $out, function ( $a, $b ) {
+					return $a['first'] <=> $b['first'];
+				} );
+
+				return $out;
+			}
+
+			/** Put the "to be announced" groups among the real ones, by date. */
+			private function cr_merge_tba( $groups, $tba ) {
+
+				if ( ! $tba ) {
+					return $groups;
+				}
+
+				$merged = array();
+
+				foreach ( $groups as $key => $group ) {
+					$start = ( PHP_INT_MAX === $group['first'] ) ? PHP_INT_MAX - 1 : (int) $group['first'];
+					foreach ( $tba as $tkey => $t ) {
+						if ( $t['first'] < $start ) {
+							$merged[ $tkey ] = $t;
+							unset( $tba[ $tkey ] );
+						}
+					}
+					$merged[ $key ] = $group;
+				}
+
+				foreach ( $tba as $tkey => $t ) {
+					$merged[ $tkey ] = $t;
+				}
+
+				return $merged;
+			}
+
 			private function cr_style_empty() {
 
 				$this->cr_section( 'style_empty', __( 'Nothing found message', 'cr-teaching-schedule' ) );
@@ -2759,6 +2969,34 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 				} catch ( \Throwable $e ) {
 					cr_sched_catch_throwable( 'render', $e );
 				}
+			}
+
+			/** One "to be announced" block. */
+			private function cr_render_tba( $group, $id, $tag ) {
+
+				printf(
+					'<section class="cr-sched__group cr-sched__group--tba" id="%1$s" data-tba="1" data-nav="%2$s" data-country="%3$s" data-dates="%4$s" data-first="%5$d" data-last="%5$d">',
+					esc_attr( $id ),
+					$group['nav'] ? '1' : '0',
+					esc_attr( $group['label'] ),
+					esc_attr( $group['badge'] ),
+					(int) $group['first']
+				);
+
+				echo '<div class="cr-sched__heading-row">';
+				printf( '<%1$s class="cr-sched__heading">%2$s</%1$s>', esc_attr( $tag ), esc_html( $group['label'] ) );
+
+				if ( '' !== $group['badge'] ) {
+					echo '<span class="cr-sched__heading-meta"><span class="cr-sched__range cr-sched__range--tba">' . esc_html( $group['badge'] ) . '</span></span>';
+				}
+
+				echo '</div>';
+
+				if ( '' !== $group['text'] ) {
+					echo '<div class="cr-sched__tba"><p class="cr-sched__tba-text">' . nl2br( esc_html( $group['text'] ) ) . '</p></div>';
+				}
+
+				echo '</section>';
 			}
 
 			private function cr_render_schedule() {
@@ -2792,6 +3030,7 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 
 				$sub_group = ( ! empty( $s['sub_group_by'] ) && 'country' === $group_by ) ? $s['sub_group_by'] : 'none';
 				$groups    = cr_sched_group_rows( $items, $group_by, $other, $sub_group );
+				$groups    = $this->cr_merge_tba( $groups, $this->cr_tba_groups( $s ) );
 
 				$classes = array( 'cr-sched' );
 
@@ -2824,7 +3063,14 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 					echo '<div class="cr-sched__nav">';
 
 					foreach ( $groups as $key => $group ) {
-						$nav_dates = $this->cr_on( $s, 'show_range' ) ? cr_sched_date_range( $group['first'], $group['last'] ) : '';
+						if ( ! empty( $group['tba'] ) && empty( $group['nav'] ) ) {
+							continue;
+						}
+						if ( ! empty( $group['tba'] ) ) {
+							$nav_dates = $this->cr_on( $s, 'show_range' ) ? $group['badge'] : '';
+						} else {
+							$nav_dates = $this->cr_on( $s, 'show_range' ) ? cr_sched_date_range( $group['first'], $group['last'] ) : '';
+						}
 						printf(
 							'<a class="cr-sched__nav-link" href="#%1$s" data-group="%1$s"><span class="cr-sched__nav-label">%2$s</span>%3$s</a>',
 							esc_attr( $uid . '-' . $key ),
@@ -2875,6 +3121,11 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 				$open_first = $this->cr_on( $s, 'open_first' );
 
 				foreach ( $groups as $key => $group ) {
+
+					if ( ! empty( $group['tba'] ) ) {
+						$this->cr_render_tba( $group, $uid . '-' . $key, $tag );
+						continue;
+					}
 
 					printf(
 						'<section class="cr-sched__group" id="%1$s" data-country="%2$s" data-first="%3$d" data-last="%4$d">',
