@@ -5,7 +5,7 @@
  * GitHub Plugin URI: AllGoodVajra/cr-teaching-schedule
  * Update URI:        https://github.com/AllGoodVajra/cr-teaching-schedule
  * Description:       One Elementor widget that turns the Schedule content type into a readable year: teachings grouped under country and city headings, each shown as an accordion row that opens to its full details, plus an itinerary sidebar and instant search and sort. The rows are drawn by the widget itself from the JetEngine Schedule data, so no listing template is needed, and every part is styleable from the Style tab.
- * Version:           1.4.0
+ * Version:           1.5.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Built for chamtrul-rinpoche.com
@@ -24,6 +24,11 @@
  *    the Style tab.
  *
  * ---------------------------------------------------------------------------
+ * 1.5.0: Teaching Globe widget: a slowly turning globe of the year's journeys,
+ *        filled from the Schedule, with a journey line, the next stop, tours
+ *        to be announced and a fade at the horizon. A click on a country
+ *        scrolls to it in the schedule.
+ *
  * 1.4.0: "To be announced" blocks (Content tab > To be announced): a heading
  *        such as "Europe" with a "Dates to be announced" label and a short
  *        text, placed in the year by date and listed in the itinerary.
@@ -54,7 +59,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CR_TEACHING_SCHEDULE_VERSION', '1.4.0' );
+define( 'CR_TEACHING_SCHEDULE_VERSION', '1.5.0' );
+define( 'CR_TEACHING_SCHEDULE_FILE', __FILE__ );
 
 /* ========================================================================== *
  * 0. BLACK BOX RECORDER
@@ -158,6 +164,8 @@ if ( ! function_exists( 'cr_sched_assets' ) ) {
 .cr-sched .cr-sched__heading-meta{ display:inline-flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
 .cr-sched .cr-sched__range{ display:inline-block; font-size:13px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:#73022D; background:#F7E9EE; padding:7px 14px; border-radius:999px; }
 .cr-sched .cr-sched__count{ display:inline-block; font-size:13px; color:#6B625C; }
+.cr-sched .cr-sched__group.is-flash .cr-sched__heading-row{ animation:crSchedFlash 1.8s ease-out; }
+@keyframes crSchedFlash{ 0%{ background-color:#FDF0D2; } 100%{ background-color:transparent; } }
 .cr-sched .cr-sched__range--tba{ color:#6B4A00; background:#FDF0D2; }
 .cr-sched .cr-sched__tba{ padding:18px 8px; border-bottom:1px solid #ECE4DC; }
 .cr-sched .cr-sched__tba-text{ margin:0; font-size:14px; line-height:1.5; color:#6B625C; }
@@ -599,6 +607,78 @@ JS;
 	}
 }
 
+if ( ! function_exists( 'cr_globe_css' ) ) {
+	/** The Teaching Globe's built-in design. The Style tab writes stronger rules over it. */
+	function cr_globe_css() {
+		return <<<'CSS'
+.cr-globe{ --crg-size:560px; display:grid; grid-template-columns:minmax(0,1fr) min(var(--crg-size), 100%); grid-template-areas:"head visual" "list visual"; column-gap:56px; row-gap:22px; align-content:center; align-items:start; font-family:Inter, system-ui, -apple-system, "Segoe UI", sans-serif; font-size:14px; line-height:1.45; color:#1C1C1D; }
+.cr-globe *, .cr-globe *::before, .cr-globe *::after{ box-sizing:border-box; }
+.cr-globe.cr-globe--left{ grid-template-columns:min(var(--crg-size), 100%) minmax(0,1fr); grid-template-areas:"visual head" "visual list"; }
+.cr-globe.cr-globe--stack{ grid-template-columns:minmax(0,1fr); grid-template-areas:"head" "visual" "list"; }
+.cr-globe .cr-globe__head{ grid-area:head; display:flex; flex-direction:column; gap:22px; align-self:end; min-width:0; }
+.cr-globe .cr-globe__eyebrow{ font-size:12px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:#73022D; }
+.cr-globe .cr-globe__title{ margin:0; font-family:Marcellus, Georgia, serif; font-weight:400; font-size:52px; line-height:1.08; color:#73022D; }
+.cr-globe .cr-globe__intro{ margin:0; max-width:46ch; font-size:16px; color:#3A3330; }
+.cr-globe .cr-globe__list{ grid-area:list; display:flex; flex-direction:column; border-top:1px solid #ECE4DC; align-self:start; min-width:0; }
+.cr-globe .cr-globe__item{ --crg-dot:10px; display:grid; grid-template-columns:22px minmax(0,1fr) auto; gap:12px; align-items:center; padding:11px 4px; border-bottom:1px solid #ECE4DC; text-decoration:none; color:#1C1C1D; transition:background-color .15s ease, color .15s ease; }
+.cr-globe .cr-globe__item:hover, .cr-globe .cr-globe__item:focus{ background-color:#FCF7F2; color:#1C1C1D; }
+.cr-globe .cr-globe__item:focus-visible{ outline:2px solid #73022D; outline-offset:-2px; }
+.cr-globe .cr-globe__item.is-next, .cr-globe .cr-globe__item.is-now{ background-color:#FCF7F2; }
+.cr-globe .cr-globe__item.is-past{ color:#9A8F87; }
+.cr-globe .cr-globe__name{ font-weight:600; min-width:0; }
+.cr-globe .cr-globe__dates{ font-variant-numeric:tabular-nums; color:#6B625C; text-align:right; }
+.cr-globe .cr-globe__item.is-next .cr-globe__dates, .cr-globe .cr-globe__item.is-now .cr-globe__dates{ color:#73022D; font-weight:600; }
+.cr-globe .cr-globe__item.is-tba .cr-globe__dates{ color:#6B4A00; font-size:13px; }
+.cr-globe .cr-globe__dot{ display:block; justify-self:center; width:var(--crg-dot, 10px); height:var(--crg-dot, 10px); border-radius:50%; background:#73022D; }
+.cr-globe .is-next > .cr-globe__dot, .cr-globe .is-now > .cr-globe__dot, .cr-globe .cr-globe__next > .cr-globe__dot{ background:#D99400; box-shadow:0 0 0 4px #F7E3B5; }
+.cr-globe .is-tba > .cr-globe__dot{ background:transparent; border:1.5px dashed #B98A2E; }
+.cr-globe .is-past > .cr-globe__dot{ background:#CDBFB2; }
+.cr-globe .cr-globe__badge{ display:inline-block; margin-left:6px; font-size:11px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:#6B4A00; background:#FDF0D2; padding:2px 7px; border-radius:999px; vertical-align:1px; }
+.cr-globe .cr-globe__visual{ grid-area:visual; display:flex; flex-direction:column; align-items:center; gap:8px; min-width:0; }
+.cr-globe .cr-globe__stage{ --crg-ocean:#FBF6EE; --crg-ocean-edge:#F1E6D8; --crg-land:#E7DDD1; --crg-border:#FFFFFF; --crg-grid:#EADFD3; --crg-visit:#73022D; --crg-past:#CDBFB2; --crg-next:#D99400; --crg-tba:#F3E3C3; --crg-tba-line:#B98A2E; --crg-line:#73022D; --crg-rim:#E2D4C3; --crg-line-width:1.6; --crg-fade:.7; --crg-fade-width:.22; position:relative; width:100%; max-width:var(--crg-size); aspect-ratio:1 / 1; }
+.cr-globe .cr-globe__canvas{ position:absolute; inset:0; width:100%; height:100%; display:block; cursor:grab; touch-action:pan-y; }
+.cr-globe .cr-globe__canvas.is-over{ cursor:pointer; }
+.cr-globe .cr-globe__canvas.is-dragging{ cursor:grabbing; }
+.cr-globe .cr-globe__card{ position:absolute; left:0; top:0; z-index:2; width:228px; max-width:80%; padding:14px 16px; background:#FFFFFF; border:1px solid #EADFD3; border-radius:12px; box-shadow:0 10px 30px rgba(74,0,25,.12); display:flex; flex-direction:column; gap:4px; }
+.cr-globe .cr-globe__card[hidden], .cr-globe .cr-globe__card [hidden]{ display:none; }
+.cr-globe .cr-globe__card-eyebrow{ font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:#6B4A00; }
+.cr-globe .cr-globe__card-name{ font-family:Marcellus, Georgia, serif; font-size:22px; line-height:1.15; color:#73022D; }
+.cr-globe .cr-globe__card-dates{ font-size:13px; color:#3A3330; }
+.cr-globe .cr-globe__card-link{ margin-top:4px; font-size:13px; font-weight:600; color:#73022D; text-decoration:underline; text-underline-offset:2px; }
+.cr-globe .cr-globe__card-link:hover{ color:#4A0019; }
+.cr-globe .cr-globe__hint{ margin:0; text-align:center; font-size:12.5px; color:#6B625C; }
+.cr-globe .cr-globe__next{ display:none; }
+.cr-globe.cr-globe--no-map .cr-globe__stage, .cr-globe.cr-globe--no-map .cr-globe__hint{ display:none; }
+@media (max-width:1024px){
+	.cr-globe{ --crg-size:420px; column-gap:36px; }
+	.cr-globe .cr-globe__title{ font-size:40px; }
+}
+@media (max-width:767px){
+	.cr-globe, .cr-globe.cr-globe--left, .cr-globe.cr-globe--stack{ --crg-size:280px; grid-template-columns:minmax(0,1fr); grid-template-areas:"head" "visual" "list"; row-gap:16px; }
+	.cr-globe .cr-globe__head{ gap:14px; align-self:start; }
+	.cr-globe .cr-globe__title{ font-size:32px; line-height:1.1; }
+	.cr-globe .cr-globe__intro{ font-size:15px; }
+	.cr-globe .cr-globe__hint{ display:none; }
+	.cr-globe .cr-globe__visual{ gap:16px; }
+	.cr-globe .cr-globe__next{ display:flex; align-items:center; gap:12px; width:100%; padding:12px 14px; background:#FCF7F2; border:1px solid #EADFD3; border-radius:12px; text-decoration:none; color:#1C1C1D; }
+	.cr-globe .cr-globe__next > .cr-globe__dot{ flex:0 0 auto; width:12px; height:12px; }
+	.cr-globe .cr-globe__next-text{ display:flex; flex-direction:column; gap:1px; min-width:0; flex:1 1 auto; }
+	.cr-globe .cr-globe__next-label{ font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:#6B4A00; }
+	.cr-globe .cr-globe__next-name{ font-weight:600; }
+	.cr-globe .cr-globe__next-link{ flex:0 0 auto; font-size:13px; font-weight:600; color:#73022D; }
+	.cr-globe .cr-globe__list{ flex-direction:row; gap:8px; overflow-x:auto; border-top:0; padding-bottom:4px; }
+	.cr-globe .cr-globe__item{ display:inline-flex; flex:0 0 auto; padding:7px 12px; border:0; border-radius:999px; background-color:#F7E9EE; color:#73022D; font-size:13px; font-weight:600; }
+	.cr-globe .cr-globe__item:hover, .cr-globe .cr-globe__item:focus{ background-color:#EED5DE; color:#73022D; }
+	.cr-globe .cr-globe__item .cr-globe__dot, .cr-globe .cr-globe__item .cr-globe__dates, .cr-globe .cr-globe__item .cr-globe__badge{ display:none; }
+	.cr-globe .cr-globe__item.is-next, .cr-globe .cr-globe__item.is-now{ background-color:#73022D; color:#FFFFFF; }
+	.cr-globe .cr-globe__item.is-tba{ background-color:transparent; border:1.5px dashed #B98A2E; color:#6B4A00; padding:6px 11px; }
+	.cr-globe .cr-globe__item.is-past{ opacity:.6; }
+}
+@media (prefers-reduced-motion:reduce){ .cr-globe .cr-globe__item{ transition:none; } }
+CSS;
+	}
+}
+
 add_action(
 	'wp_enqueue_scripts',
 	function () {
@@ -615,6 +695,12 @@ add_action(
 		// The two fonts of the approved design. Only enqueued by a widget that
 		// asks for them (the "Load the design fonts" switch).
 		wp_register_style( 'cr-sched-fonts', 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Marcellus&display=swap', array(), null );
+
+		// The Teaching Globe. Registered here, loaded only on pages that use it.
+		wp_register_script( 'cr-globe-lib', plugins_url( 'assets/globe/geo-lib.js', CR_TEACHING_SCHEDULE_FILE ), array(), CR_TEACHING_SCHEDULE_VERSION, true );
+		wp_register_script( 'cr-globe', plugins_url( 'assets/globe/globe.js', CR_TEACHING_SCHEDULE_FILE ), array( 'cr-globe-lib' ), CR_TEACHING_SCHEDULE_VERSION, true );
+		wp_register_style( 'cr-globe', false, array(), CR_TEACHING_SCHEDULE_VERSION );
+		wp_add_inline_style( 'cr-globe', cr_globe_css() );
 	},
 	20
 );
@@ -1519,9 +1605,274 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 		return;
 	}
 
+	if ( ! trait_exists( 'CR_Sched_Controls' ) ) {
+
+		/** Style-tab helpers shared by the widgets. */
+		trait CR_Sched_Controls {
+
+			/**
+			 * The standard set of style controls for one visible part:
+			 * typography, colours (normal and hover), background, border,
+			 * corners, shadow, CSS filters, padding, margin and alignment.
+			 * Each can be switched off for parts where it makes no sense.
+			 */
+			private function cr_part_controls( $prefix, $selector, $args = array() ) {
+
+				$args = array_merge(
+					array(
+						'typography' => true,
+						'color'      => true,
+						'hover'      => '',
+						'background' => true,
+						'border'     => true,
+						'radius'     => true,
+						'shadow'     => true,
+						'filters'    => false,
+						'padding'    => true,
+						'margin'     => true,
+						'align'      => false,
+						'text_shadow'=> false,
+					),
+					$args
+				);
+
+				$cm = '\Elementor\Controls_Manager';
+
+				if ( $args['typography'] ) {
+					$this->add_group_control(
+						\Elementor\Group_Control_Typography::get_type(),
+						array( 'name' => $prefix . '_typo', 'selector' => $selector )
+					);
+				}
+
+				if ( $args['text_shadow'] ) {
+					$this->add_group_control(
+						\Elementor\Group_Control_Text_Shadow::get_type(),
+						array( 'name' => $prefix . '_tshadow', 'selector' => $selector )
+					);
+				}
+
+				if ( $args['align'] ) {
+					$this->add_responsive_control(
+						$prefix . '_align',
+						array(
+							'label'     => __( 'Alignment', 'cr-teaching-schedule' ),
+							'type'      => $cm::CHOOSE,
+							'options'   => array(
+								'left'   => array( 'title' => __( 'Left', 'cr-teaching-schedule' ), 'icon' => 'eicon-text-align-left' ),
+								'center' => array( 'title' => __( 'Centre', 'cr-teaching-schedule' ), 'icon' => 'eicon-text-align-center' ),
+								'right'  => array( 'title' => __( 'Right', 'cr-teaching-schedule' ), 'icon' => 'eicon-text-align-right' ),
+							),
+							'selectors' => array( $selector => 'text-align: {{VALUE}};' ),
+						)
+					);
+				}
+
+				if ( $args['hover'] ) {
+					$this->start_controls_tabs( $prefix . '_tabs' );
+					$this->start_controls_tab( $prefix . '_tab_normal', array( 'label' => __( 'Normal', 'cr-teaching-schedule' ) ) );
+				}
+
+				if ( $args['color'] ) {
+					$this->add_control(
+						$prefix . '_color',
+						array(
+							'label'     => __( 'Text colour', 'cr-teaching-schedule' ),
+							'type'      => $cm::COLOR,
+							'selectors' => array( $selector => 'color: {{VALUE}};' ),
+						)
+					);
+				}
+
+				if ( $args['background'] ) {
+					$this->add_control(
+						$prefix . '_bg',
+						array(
+							'label'     => __( 'Background', 'cr-teaching-schedule' ),
+							'type'      => $cm::COLOR,
+							'selectors' => array( $selector => 'background-color: {{VALUE}};' ),
+						)
+					);
+				}
+
+				if ( $args['hover'] ) {
+					$this->end_controls_tab();
+					$this->start_controls_tab( $prefix . '_tab_hover', array( 'label' => __( 'Hover', 'cr-teaching-schedule' ) ) );
+
+					if ( $args['color'] ) {
+						$this->add_control(
+							$prefix . '_color_hover',
+							array(
+								'label'     => __( 'Text colour', 'cr-teaching-schedule' ),
+								'type'      => $cm::COLOR,
+								'selectors' => array( $args['hover'] => 'color: {{VALUE}};' ),
+							)
+						);
+					}
+
+					if ( $args['background'] ) {
+						$this->add_control(
+							$prefix . '_bg_hover',
+							array(
+								'label'     => __( 'Background', 'cr-teaching-schedule' ),
+								'type'      => $cm::COLOR,
+								'selectors' => array( $args['hover'] => 'background-color: {{VALUE}};' ),
+							)
+						);
+					}
+
+					if ( $args['border'] ) {
+						$this->add_control(
+							$prefix . '_border_color_hover',
+							array(
+								'label'     => __( 'Border colour', 'cr-teaching-schedule' ),
+								'type'      => $cm::COLOR,
+								'selectors' => array( $args['hover'] => 'border-color: {{VALUE}};' ),
+							)
+						);
+					}
+
+					$this->add_control(
+						$prefix . '_transition',
+						array(
+							'label'      => __( 'Transition (seconds)', 'cr-teaching-schedule' ),
+							'type'       => $cm::SLIDER,
+							'size_units' => array( 's' ),
+							'range'      => array( 's' => array( 'min' => 0, 'max' => 2, 'step' => 0.05 ) ),
+							'selectors'  => array( $selector => 'transition-duration: {{SIZE}}s;' ),
+						)
+					);
+
+					$this->end_controls_tab();
+					$this->end_controls_tabs();
+				}
+
+				if ( $args['border'] ) {
+					$this->add_group_control(
+						\Elementor\Group_Control_Border::get_type(),
+						array( 'name' => $prefix . '_border', 'selector' => $selector, 'separator' => 'before' )
+					);
+				}
+
+				if ( $args['radius'] ) {
+					$this->add_responsive_control(
+						$prefix . '_radius',
+						array(
+							'label'      => __( 'Corner rounding', 'cr-teaching-schedule' ),
+							'type'       => $cm::DIMENSIONS,
+							'size_units' => array( 'px', '%', 'em' ),
+							'selectors'  => array( $selector => 'border-radius: {{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};' ),
+						)
+					);
+				}
+
+				if ( $args['shadow'] ) {
+					$this->add_group_control(
+						\Elementor\Group_Control_Box_Shadow::get_type(),
+						array( 'name' => $prefix . '_shadow', 'selector' => $selector )
+					);
+				}
+
+				if ( $args['filters'] ) {
+					$this->add_group_control(
+						\Elementor\Group_Control_Css_Filter::get_type(),
+						array( 'name' => $prefix . '_filters', 'selector' => $selector )
+					);
+				}
+
+				if ( $args['padding'] ) {
+					$this->add_responsive_control(
+						$prefix . '_padding',
+						array(
+							'label'      => __( 'Padding', 'cr-teaching-schedule' ),
+							'type'       => $cm::DIMENSIONS,
+							'size_units' => array( 'px', 'em', '%' ),
+							'selectors'  => array( $selector => 'padding: {{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};' ),
+						)
+					);
+				}
+
+				if ( $args['margin'] ) {
+					$this->add_responsive_control(
+						$prefix . '_margin',
+						array(
+							'label'      => __( 'Margin', 'cr-teaching-schedule' ),
+							'type'       => $cm::DIMENSIONS,
+							'size_units' => array( 'px', 'em', '%' ),
+							'selectors'  => array( $selector => 'margin: {{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};' ),
+						)
+					);
+				}
+			}
+
+			/** A slider written straight into one CSS property. */
+			private function cr_slider( $key, $label, $selector, $property, $max = 100, $units = array( 'px' ), $responsive = true ) {
+
+				$args = array(
+					'label'      => $label,
+					'type'       => \Elementor\Controls_Manager::SLIDER,
+					'size_units' => $units,
+					'range'      => array(
+						'px' => array( 'min' => 0, 'max' => $max ),
+						'em' => array( 'min' => 0, 'max' => 10, 'step' => 0.1 ),
+						'%'  => array( 'min' => 0, 'max' => 100 ),
+					),
+					'selectors'  => array( $selector => $property . ': {{SIZE}}{{UNIT}};' ),
+				);
+
+				if ( $responsive ) {
+					$this->add_responsive_control( $key, $args );
+				} else {
+					$this->add_control( $key, $args );
+				}
+			}
+
+			private function cr_section( $id, $label, $style = true ) {
+				$args = array( 'label' => $label );
+				if ( $style ) {
+					$args['tab'] = \Elementor\Controls_Manager::TAB_STYLE;
+				}
+				$this->start_controls_section( $id, $args );
+			}
+
+			private function cr_switch( $key, $label, $default = 'yes', $extra = array() ) {
+				$this->add_control(
+					$key,
+					array_merge(
+						array(
+							'label'        => $label,
+							'type'         => \Elementor\Controls_Manager::SWITCHER,
+							'label_on'     => __( 'Yes', 'cr-teaching-schedule' ),
+							'label_off'    => __( 'No', 'cr-teaching-schedule' ),
+							'return_value' => 'yes',
+							'default'      => $default,
+						),
+						$extra
+					)
+				);
+			}
+
+			private function cr_text( $key, $label, $default, $extra = array() ) {
+				$this->add_control(
+					$key,
+					array_merge(
+						array(
+							'label'   => $label,
+							'type'    => \Elementor\Controls_Manager::TEXT,
+							'default' => $default,
+						),
+						$extra
+					)
+				);
+			}
+		}
+	}
+
 	if ( ! class_exists( 'CR_Teaching_Schedule_Widget' ) ) {
 
 		class CR_Teaching_Schedule_Widget extends \Elementor\Widget_Base {
+
+			use CR_Sched_Controls;
 
 			public function get_name() {
 				return 'cr-teaching-schedule';
@@ -1901,262 +2252,6 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 						cr_sched_catch_throwable( 'controls:' . $section, $e );
 					}
 				}
-			}
-
-			/**
-			 * The standard set of style controls for one visible part:
-			 * typography, colours (normal and hover), background, border,
-			 * corners, shadow, CSS filters, padding, margin and alignment.
-			 * Each can be switched off for parts where it makes no sense.
-			 */
-			private function cr_part_controls( $prefix, $selector, $args = array() ) {
-
-				$args = array_merge(
-					array(
-						'typography' => true,
-						'color'      => true,
-						'hover'      => '',
-						'background' => true,
-						'border'     => true,
-						'radius'     => true,
-						'shadow'     => true,
-						'filters'    => false,
-						'padding'    => true,
-						'margin'     => true,
-						'align'      => false,
-						'text_shadow'=> false,
-					),
-					$args
-				);
-
-				$cm = '\Elementor\Controls_Manager';
-
-				if ( $args['typography'] ) {
-					$this->add_group_control(
-						\Elementor\Group_Control_Typography::get_type(),
-						array( 'name' => $prefix . '_typo', 'selector' => $selector )
-					);
-				}
-
-				if ( $args['text_shadow'] ) {
-					$this->add_group_control(
-						\Elementor\Group_Control_Text_Shadow::get_type(),
-						array( 'name' => $prefix . '_tshadow', 'selector' => $selector )
-					);
-				}
-
-				if ( $args['align'] ) {
-					$this->add_responsive_control(
-						$prefix . '_align',
-						array(
-							'label'     => __( 'Alignment', 'cr-teaching-schedule' ),
-							'type'      => $cm::CHOOSE,
-							'options'   => array(
-								'left'   => array( 'title' => __( 'Left', 'cr-teaching-schedule' ), 'icon' => 'eicon-text-align-left' ),
-								'center' => array( 'title' => __( 'Centre', 'cr-teaching-schedule' ), 'icon' => 'eicon-text-align-center' ),
-								'right'  => array( 'title' => __( 'Right', 'cr-teaching-schedule' ), 'icon' => 'eicon-text-align-right' ),
-							),
-							'selectors' => array( $selector => 'text-align: {{VALUE}};' ),
-						)
-					);
-				}
-
-				if ( $args['hover'] ) {
-					$this->start_controls_tabs( $prefix . '_tabs' );
-					$this->start_controls_tab( $prefix . '_tab_normal', array( 'label' => __( 'Normal', 'cr-teaching-schedule' ) ) );
-				}
-
-				if ( $args['color'] ) {
-					$this->add_control(
-						$prefix . '_color',
-						array(
-							'label'     => __( 'Text colour', 'cr-teaching-schedule' ),
-							'type'      => $cm::COLOR,
-							'selectors' => array( $selector => 'color: {{VALUE}};' ),
-						)
-					);
-				}
-
-				if ( $args['background'] ) {
-					$this->add_control(
-						$prefix . '_bg',
-						array(
-							'label'     => __( 'Background', 'cr-teaching-schedule' ),
-							'type'      => $cm::COLOR,
-							'selectors' => array( $selector => 'background-color: {{VALUE}};' ),
-						)
-					);
-				}
-
-				if ( $args['hover'] ) {
-					$this->end_controls_tab();
-					$this->start_controls_tab( $prefix . '_tab_hover', array( 'label' => __( 'Hover', 'cr-teaching-schedule' ) ) );
-
-					if ( $args['color'] ) {
-						$this->add_control(
-							$prefix . '_color_hover',
-							array(
-								'label'     => __( 'Text colour', 'cr-teaching-schedule' ),
-								'type'      => $cm::COLOR,
-								'selectors' => array( $args['hover'] => 'color: {{VALUE}};' ),
-							)
-						);
-					}
-
-					if ( $args['background'] ) {
-						$this->add_control(
-							$prefix . '_bg_hover',
-							array(
-								'label'     => __( 'Background', 'cr-teaching-schedule' ),
-								'type'      => $cm::COLOR,
-								'selectors' => array( $args['hover'] => 'background-color: {{VALUE}};' ),
-							)
-						);
-					}
-
-					if ( $args['border'] ) {
-						$this->add_control(
-							$prefix . '_border_color_hover',
-							array(
-								'label'     => __( 'Border colour', 'cr-teaching-schedule' ),
-								'type'      => $cm::COLOR,
-								'selectors' => array( $args['hover'] => 'border-color: {{VALUE}};' ),
-							)
-						);
-					}
-
-					$this->add_control(
-						$prefix . '_transition',
-						array(
-							'label'      => __( 'Transition (seconds)', 'cr-teaching-schedule' ),
-							'type'       => $cm::SLIDER,
-							'size_units' => array( 's' ),
-							'range'      => array( 's' => array( 'min' => 0, 'max' => 2, 'step' => 0.05 ) ),
-							'selectors'  => array( $selector => 'transition-duration: {{SIZE}}s;' ),
-						)
-					);
-
-					$this->end_controls_tab();
-					$this->end_controls_tabs();
-				}
-
-				if ( $args['border'] ) {
-					$this->add_group_control(
-						\Elementor\Group_Control_Border::get_type(),
-						array( 'name' => $prefix . '_border', 'selector' => $selector, 'separator' => 'before' )
-					);
-				}
-
-				if ( $args['radius'] ) {
-					$this->add_responsive_control(
-						$prefix . '_radius',
-						array(
-							'label'      => __( 'Corner rounding', 'cr-teaching-schedule' ),
-							'type'       => $cm::DIMENSIONS,
-							'size_units' => array( 'px', '%', 'em' ),
-							'selectors'  => array( $selector => 'border-radius: {{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};' ),
-						)
-					);
-				}
-
-				if ( $args['shadow'] ) {
-					$this->add_group_control(
-						\Elementor\Group_Control_Box_Shadow::get_type(),
-						array( 'name' => $prefix . '_shadow', 'selector' => $selector )
-					);
-				}
-
-				if ( $args['filters'] ) {
-					$this->add_group_control(
-						\Elementor\Group_Control_Css_Filter::get_type(),
-						array( 'name' => $prefix . '_filters', 'selector' => $selector )
-					);
-				}
-
-				if ( $args['padding'] ) {
-					$this->add_responsive_control(
-						$prefix . '_padding',
-						array(
-							'label'      => __( 'Padding', 'cr-teaching-schedule' ),
-							'type'       => $cm::DIMENSIONS,
-							'size_units' => array( 'px', 'em', '%' ),
-							'selectors'  => array( $selector => 'padding: {{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};' ),
-						)
-					);
-				}
-
-				if ( $args['margin'] ) {
-					$this->add_responsive_control(
-						$prefix . '_margin',
-						array(
-							'label'      => __( 'Margin', 'cr-teaching-schedule' ),
-							'type'       => $cm::DIMENSIONS,
-							'size_units' => array( 'px', 'em', '%' ),
-							'selectors'  => array( $selector => 'margin: {{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};' ),
-						)
-					);
-				}
-			}
-
-			/** A slider written straight into one CSS property. */
-			private function cr_slider( $key, $label, $selector, $property, $max = 100, $units = array( 'px' ), $responsive = true ) {
-
-				$args = array(
-					'label'      => $label,
-					'type'       => \Elementor\Controls_Manager::SLIDER,
-					'size_units' => $units,
-					'range'      => array(
-						'px' => array( 'min' => 0, 'max' => $max ),
-						'em' => array( 'min' => 0, 'max' => 10, 'step' => 0.1 ),
-						'%'  => array( 'min' => 0, 'max' => 100 ),
-					),
-					'selectors'  => array( $selector => $property . ': {{SIZE}}{{UNIT}};' ),
-				);
-
-				if ( $responsive ) {
-					$this->add_responsive_control( $key, $args );
-				} else {
-					$this->add_control( $key, $args );
-				}
-			}
-
-			private function cr_section( $id, $label, $style = true ) {
-				$args = array( 'label' => $label );
-				if ( $style ) {
-					$args['tab'] = \Elementor\Controls_Manager::TAB_STYLE;
-				}
-				$this->start_controls_section( $id, $args );
-			}
-
-			private function cr_switch( $key, $label, $default = 'yes', $extra = array() ) {
-				$this->add_control(
-					$key,
-					array_merge(
-						array(
-							'label'        => $label,
-							'type'         => \Elementor\Controls_Manager::SWITCHER,
-							'label_on'     => __( 'Yes', 'cr-teaching-schedule' ),
-							'label_off'    => __( 'No', 'cr-teaching-schedule' ),
-							'return_value' => 'yes',
-							'default'      => $default,
-						),
-						$extra
-					)
-				);
-			}
-
-			private function cr_text( $key, $label, $default, $extra = array() ) {
-				$this->add_control(
-					$key,
-					array_merge(
-						array(
-							'label'   => $label,
-							'type'    => \Elementor\Controls_Manager::TEXT,
-							'default' => $default,
-						),
-						$extra
-					)
-				);
 			}
 
 			/* ---- Content tab ---- */
@@ -3765,6 +3860,15 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 
 	$widgets_manager->register( new CR_Teaching_Schedule_Widget() );
 	$widgets_manager->register( new CR_Teaching_Itinerary_Widget() );
+
+	try {
+		require_once __DIR__ . '/includes/class-cr-teaching-globe.php';
+		if ( class_exists( 'CR_Teaching_Globe_Widget' ) ) {
+			$widgets_manager->register( new CR_Teaching_Globe_Widget() );
+		}
+	} catch ( \Throwable $e ) {
+		cr_sched_catch_throwable( 'globe-register', $e );
+	}
 
 	} catch ( \Throwable $e ) {
 		if ( function_exists( 'cr_sched_catch_throwable' ) ) {
