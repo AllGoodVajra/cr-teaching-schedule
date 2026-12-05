@@ -266,7 +266,7 @@ if ( ! class_exists( 'CR_Teaching_Globe_Widget' ) ) {
 				)
 			);
 
-			$this->cr_switch( 'load_fonts', __( 'Load the heading font (Marcellus)', 'cr-teaching-schedule' ), 'yes', array( 'separator' => 'before' ) );
+			$this->cr_switch( 'load_fonts', __( 'Load the design fonts (Inter and Marcellus)', 'cr-teaching-schedule' ), 'yes', array( 'separator' => 'before' ) );
 
 			$this->end_controls_section();
 		}

@@ -5,7 +5,7 @@
  * GitHub Plugin URI: AllGoodVajra/cr-teaching-schedule
  * Update URI:        https://github.com/AllGoodVajra/cr-teaching-schedule
  * Description:       One Elementor widget that turns the Schedule content type into a readable year: teachings grouped under country and city headings, each shown as an accordion row that opens to its full details, plus an itinerary sidebar and instant search and sort. The rows are drawn by the widget itself from the JetEngine Schedule data, so no listing template is needed, and every part is styleable from the Style tab.
- * Version:           1.5.1
+ * Version:           1.5.2
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Built for chamtrul-rinpoche.com
@@ -24,6 +24,8 @@
  *    the Style tab.
  *
  * ---------------------------------------------------------------------------
+ * 1.5.2: Back to Inter for the text of both widgets (1.5.1 undone).
+ *
  * 1.5.1: The text of both widgets now follows the site's own text font
  *        (Global Fonts > Text, IndUni-P) instead of Inter; headings stay
  *        Marcellus, as in the site's header and menu.
@@ -63,7 +65,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CR_TEACHING_SCHEDULE_VERSION', '1.5.1' );
+define( 'CR_TEACHING_SCHEDULE_VERSION', '1.5.2' );
 define( 'CR_TEACHING_SCHEDULE_FILE', __FILE__ );
 
 /* ========================================================================== *
@@ -140,7 +142,7 @@ if ( ! function_exists( 'cr_sched_assets' ) ) {
 	function cr_sched_assets() {
 
 		$css = <<<'CSS'
-.cr-sched{ display:flex; align-items:flex-start; gap:32px; font-family:var(--e-global-typography-text-font-family, "IndUni-P"), Georgia, serif; font-size:14px; line-height:1.45; color:#1C1C1D; }
+.cr-sched{ display:flex; align-items:flex-start; gap:32px; font-family:Inter, system-ui, -apple-system, "Segoe UI", sans-serif; font-size:14px; line-height:1.45; color:#1C1C1D; }
 .cr-sched *, .cr-sched *::before, .cr-sched *::after{ box-sizing:border-box; }
 .cr-sched--sidebar-right{ flex-direction:row-reverse; }
 .cr-sched .cr-sched__aside{ flex:0 0 auto; width:220px; align-self:flex-start; }
@@ -615,7 +617,7 @@ if ( ! function_exists( 'cr_globe_css' ) ) {
 	/** The Teaching Globe's built-in design. The Style tab writes stronger rules over it. */
 	function cr_globe_css() {
 		return <<<'CSS'
-.cr-globe{ --crg-size:560px; display:grid; grid-template-columns:minmax(0,1fr) min(var(--crg-size), 100%); grid-template-areas:"head visual" "list visual"; column-gap:56px; row-gap:22px; align-content:center; align-items:start; font-family:var(--e-global-typography-text-font-family, "IndUni-P"), Georgia, serif; font-size:14px; line-height:1.45; color:#1C1C1D; }
+.cr-globe{ --crg-size:560px; display:grid; grid-template-columns:minmax(0,1fr) min(var(--crg-size), 100%); grid-template-areas:"head visual" "list visual"; column-gap:56px; row-gap:22px; align-content:center; align-items:start; font-family:Inter, system-ui, -apple-system, "Segoe UI", sans-serif; font-size:14px; line-height:1.45; color:#1C1C1D; }
 .cr-globe *, .cr-globe *::before, .cr-globe *::after{ box-sizing:border-box; }
 .cr-globe.cr-globe--left{ grid-template-columns:min(var(--crg-size), 100%) minmax(0,1fr); grid-template-areas:"visual head" "visual list"; }
 .cr-globe.cr-globe--stack{ grid-template-columns:minmax(0,1fr); grid-template-areas:"head" "visual" "list"; }
@@ -698,7 +700,7 @@ add_action(
 
 		// The two fonts of the approved design. Only enqueued by a widget that
 		// asks for them (the "Load the design fonts" switch).
-		wp_register_style( 'cr-sched-fonts', 'https://fonts.googleapis.com/css2?family=Marcellus&display=swap', array(), null );
+		wp_register_style( 'cr-sched-fonts', 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Marcellus&display=swap', array(), null );
 
 		// The Teaching Globe. Registered here, loaded only on pages that use it.
 		wp_register_script( 'cr-globe-lib', plugins_url( 'assets/globe/geo-lib.js', CR_TEACHING_SCHEDULE_FILE ), array(), CR_TEACHING_SCHEDULE_VERSION, true );
@@ -2344,11 +2346,11 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 
 				$this->cr_switch(
 					'load_fonts',
-					__( 'Load the heading font (Marcellus)', 'cr-teaching-schedule' ),
+					__( 'Load the design fonts (Inter and Marcellus)', 'cr-teaching-schedule' ),
 					'yes',
 					array(
 						'separator'   => 'before',
-						'description' => __( 'Text follows the site\'s own text font (Site Settings > Global Fonts > Text). This loads Marcellus for the headings from Google Fonts; switch off if the site already loads it.', 'cr-teaching-schedule' ),
+						'description' => __( 'Loads them from Google Fonts. Switch off if you set your own fonts in the Style tab.', 'cr-teaching-schedule' ),
 					)
 				);
 
