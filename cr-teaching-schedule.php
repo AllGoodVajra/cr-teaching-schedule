@@ -5,7 +5,7 @@
  * GitHub Plugin URI: AllGoodVajra/cr-teaching-schedule
  * Update URI:        https://github.com/AllGoodVajra/cr-teaching-schedule
  * Description:       One Elementor widget that turns the Schedule content type into a readable year: teachings grouped under country and city headings, each shown as an accordion row that opens to its full details, plus an itinerary sidebar and instant search and sort. The rows are drawn by the widget itself from the JetEngine Schedule data, so no listing template is needed, and every part is styleable from the Style tab.
- * Version:           1.5.2
+ * Version:           1.6.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Built for chamtrul-rinpoche.com
@@ -65,7 +65,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CR_TEACHING_SCHEDULE_VERSION', '1.5.2' );
+define( 'CR_TEACHING_SCHEDULE_VERSION', '1.6.0' );
 define( 'CR_TEACHING_SCHEDULE_FILE', __FILE__ );
 
 /* ========================================================================== *
@@ -908,6 +908,71 @@ if ( ! function_exists( 'cr_sched_date_range' ) ) {
 	}
 }
 
+if ( ! function_exists( 'cr_sched_journey_dates' ) ) {
+	/**
+	 * Journey dates set by hand: Settings > Teaching journeys, one line per
+	 * country, "USA | 2027-02-10 | 2027-03-30". They replace the dates worked
+	 * out from the teachings (first start to last end) for that country's
+	 * heading, itinerary link and globe entry, so a visit can show the whole
+	 * stay and not only the days with a teaching. Returns
+	 * lowercase label => array( first, last ) as timestamps.
+	 */
+	function cr_sched_journey_dates( $text = null ) {
+
+		if ( null === $text ) {
+			$text = function_exists( 'get_option' ) ? (string) get_option( 'cr_sched_journey_dates', '' ) : '';
+		}
+
+		$tz  = function_exists( 'wp_timezone' ) ? wp_timezone() : new DateTimeZone( 'UTC' );
+		$out = array();
+
+		foreach ( preg_split( '/\r\n|\r|\n/', (string) $text ) as $line ) {
+
+			$parts = array_map( 'trim', explode( '|', $line ) );
+
+			if ( count( $parts ) < 2 || '' === $parts[0] ) {
+				continue;
+			}
+
+			$from = DateTimeImmutable::createFromFormat( '!Y-m-d', $parts[1], $tz );
+			$to   = ( isset( $parts[2] ) && '' !== $parts[2] ) ? DateTimeImmutable::createFromFormat( '!Y-m-d', $parts[2], $tz ) : $from;
+
+			if ( ! $from || ! $to ) {
+				continue;
+			}
+
+			$first = $from->getTimestamp();
+			$last  = max( $first, $to->getTimestamp() );
+
+			$out[ strtolower( $parts[0] ) ] = array( $first, $last );
+		}
+
+		return $out;
+	}
+}
+
+if ( ! function_exists( 'cr_sched_apply_journey_dates' ) ) {
+	/** Puts the hand-set journey dates onto the matching groups. */
+	function cr_sched_apply_journey_dates( $groups, $dates = null ) {
+
+		$dates = ( null === $dates ) ? cr_sched_journey_dates() : $dates;
+
+		if ( empty( $dates ) ) {
+			return $groups;
+		}
+
+		foreach ( $groups as $key => $group ) {
+			$label = strtolower( trim( (string) ( isset( $group['label'] ) ? $group['label'] : '' ) ) );
+			if ( '' !== $label && isset( $dates[ $label ] ) ) {
+				$groups[ $key ]['first'] = $dates[ $label ][0];
+				$groups[ $key ]['last']  = $dates[ $label ][1];
+			}
+		}
+
+		return $groups;
+	}
+}
+
 if ( ! function_exists( 'cr_sched_group_rows' ) ) {
 	function cr_sched_group_rows( $items, $group_by, $other, $sub_group_by = 'none' ) {
 
@@ -927,6 +992,10 @@ if ( ! function_exists( 'cr_sched_group_rows' ) ) {
 		$groups = cr_sched_runs( $items, function ( $item ) use ( $group_by, $other ) {
 			return cr_sched_group_label( $item, $group_by, $other );
 		} );
+
+		if ( 'country' === $group_by ) {
+			$groups = cr_sched_apply_journey_dates( $groups );
+		}
 
 		if ( 'city' === $sub_group_by ) {
 			foreach ( $groups as $key => $group ) {
@@ -1602,6 +1671,62 @@ add_action(
  * some plain names final (get_items, get_settings, get_id ...) and overriding
  * one of those is a compile-time fatal that takes every Elementor page down.
  * ========================================================================== */
+
+/* ========================================================================== *
+ * Journey dates: Settings > Teaching journeys
+ * ========================================================================== */
+
+add_action(
+	'admin_init',
+	function () {
+		register_setting(
+			'cr_sched_journeys',
+			'cr_sched_journey_dates',
+			array(
+				'type'              => 'string',
+				'sanitize_callback' => 'sanitize_textarea_field',
+				'default'           => '',
+			)
+		);
+	}
+);
+
+add_action(
+	'init',
+	function () {
+		// First run of 1.6.0: the USA visit, as Nimrod asked on Dec 8, 2026. Runs once.
+		if ( ! get_option( 'cr_sched_journey_seeded' ) ) {
+			if ( false === get_option( 'cr_sched_journey_dates', false ) ) {
+				add_option( 'cr_sched_journey_dates', 'USA | 2027-02-10 | 2027-03-30' );
+			}
+			add_option( 'cr_sched_journey_seeded', '1' );
+		}
+	}
+);
+
+add_action(
+	'admin_menu',
+	function () {
+		add_options_page(
+			__( 'Teaching journeys', 'cr-teaching-schedule' ),
+			__( 'Teaching journeys', 'cr-teaching-schedule' ),
+			'manage_options',
+			'cr-sched-journeys',
+			function () {
+				echo '<div class="wrap"><h1>' . esc_html__( 'Teaching journeys', 'cr-teaching-schedule' ) . '</h1>';
+				echo '<p>' . esc_html__( 'Normally a country shows the dates from its first teaching to its last. To show other dates (the whole visit), add a line: Country | first day | last day, for example: USA | 2027-02-10 | 2027-03-30. The country must be spelled as on the schedule. Delete the line to go back to the teaching dates.', 'cr-teaching-schedule' ) . '</p>';
+				echo '<form method="post" action="options.php">';
+				settings_fields( 'cr_sched_journeys' );
+				printf(
+					'<textarea name="cr_sched_journey_dates" rows="10" class="large-text code">%s</textarea>',
+					esc_textarea( (string) get_option( 'cr_sched_journey_dates', '' ) )
+				);
+				submit_button();
+				echo '</form></div>';
+			}
+		);
+	}
+);
 
 add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 
