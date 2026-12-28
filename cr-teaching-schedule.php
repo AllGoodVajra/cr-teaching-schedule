@@ -5,7 +5,7 @@
  * GitHub Plugin URI: AllGoodVajra/cr-teaching-schedule
  * Update URI:        https://github.com/AllGoodVajra/cr-teaching-schedule
  * Description:       One Elementor widget that turns the Schedule content type into a readable year: teachings grouped under country and city headings, each shown as an accordion row that opens to its full details, plus an itinerary sidebar and instant search and sort. The rows are drawn by the widget itself from the JetEngine Schedule data, so no listing template is needed, and every part is styleable from the Style tab.
- * Version:           1.6.0
+ * Version:           1.7.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Built for chamtrul-rinpoche.com
@@ -24,6 +24,12 @@
  *    the Style tab.
  *
  * ---------------------------------------------------------------------------
+ * 1.7.0: The Teaching Itinerary can stand on another page, such as the home
+ *        page: give it the schedule page and it lists the same countries, dates
+ *        and tours to be announced, each linked to its place there. New: country
+ *        and dates on one line, full month names, hide past visits, styles for
+ *        the dates. Saving a teaching now refreshes the cached pages.
+ *
  * 1.5.2: Back to Inter for the text of both widgets (1.5.1 undone).
  *
  * 1.5.1: The text of both widgets now follows the site's own text font
@@ -65,7 +71,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CR_TEACHING_SCHEDULE_VERSION', '1.6.0' );
+define( 'CR_TEACHING_SCHEDULE_VERSION', '1.7.0' );
 define( 'CR_TEACHING_SCHEDULE_FILE', __FILE__ );
 
 /* ========================================================================== *
@@ -284,10 +290,13 @@ if ( ! function_exists( 'cr_sched_assets' ) ) {
 .cr-itinerary__link{ display:block; text-decoration:none; }
 .cr-itinerary__link.is-empty{ opacity:.35; pointer-events:none; }
 .cr-itinerary__dates{ display:block; }
+.cr-itinerary--inline .cr-itinerary__dates{ display:inline; }
+.cr-itinerary__sep{ white-space:pre; }
 .cr-itinerary--sticky{ position:sticky; top:24px; }
 @media (max-width:767px){
 	.cr-itinerary--sticky{ position:static; }
 	.cr-itinerary__nav{ flex-direction:row; flex-wrap:wrap; }
+	.cr-itinerary--inline .cr-itinerary__nav{ flex-direction:column; flex-wrap:nowrap; }
 }
 .cr-card__details{ max-height:0; opacity:0; visibility:hidden; overflow:hidden; transition:max-height .3s ease, opacity .25s ease, visibility 0s linear .3s; }
 .cr-card__details.is-open{ opacity:1; visibility:visible; transition:max-height .3s ease, opacity .25s ease, visibility 0s; }
@@ -726,6 +735,8 @@ if ( ! function_exists( 'cr_sched_rows' ) ) {
 	 */
 	function cr_sched_rows( $query_id ) {
 
+		cr_sched_tag_page();
+
 		$query_id = absint( $query_id );
 
 		if ( ! $query_id || ! class_exists( '\Jet_Engine\Query_Builder\Manager' ) ) {
@@ -871,7 +882,7 @@ if ( ! function_exists( 'cr_sched_date_range' ) ) {
 	 * "Dec 30, 2026 – Jan 4, 2027". The year is left off within the current
 	 * year and added as soon as it is not.
 	 */
-	function cr_sched_date_range( $first, $last ) {
+	function cr_sched_date_range( $first, $last, $month = 'M', $with_year = true ) {
 
 		$first = (int) $first;
 		$last  = (int) $last;
@@ -890,21 +901,21 @@ if ( ! function_exists( 'cr_sched_date_range' ) ) {
 		$same_year  = wp_date( 'Y', $first ) === wp_date( 'Y', $last );
 		$current    = wp_date( 'Y' ) === wp_date( 'Y', $first );
 
-		$suffix = ( $same_year && $current ) ? '' : ', Y';
+		$suffix = ( $same_year && ( $current || ! $with_year ) ) ? '' : ', Y';
 
 		if ( $same_day ) {
-			return wp_date( 'M j' . $suffix, $first );
+			return wp_date( $month . ' j' . $suffix, $first );
 		}
 
 		if ( $same_month ) {
-			return wp_date( 'M j', $first ) . ' ' . $dash . ' ' . wp_date( 'j' . $suffix, $last );
+			return wp_date( $month . ' j', $first ) . ' ' . $dash . ' ' . wp_date( 'j' . $suffix, $last );
 		}
 
 		if ( $same_year ) {
-			return wp_date( 'M j', $first ) . ' ' . $dash . ' ' . wp_date( 'M j' . $suffix, $last );
+			return wp_date( $month . ' j', $first ) . ' ' . $dash . ' ' . wp_date( $month . ' j' . $suffix, $last );
 		}
 
-		return wp_date( 'M j, Y', $first ) . ' ' . $dash . ' ' . wp_date( 'M j, Y', $last );
+		return wp_date( $month . ' j, Y', $first ) . ' ' . $dash . ' ' . wp_date( $month . ' j, Y', $last );
 	}
 }
 
@@ -1008,6 +1019,181 @@ if ( ! function_exists( 'cr_sched_group_rows' ) ) {
 		return $groups;
 	}
 }
+
+if ( ! function_exists( 'cr_sched_tba_groups' ) ) {
+	/**
+	 * The "to be announced" blocks as groups, each with the date that
+	 * places it in the year (or the very end when no date is given).
+	 */
+	function cr_sched_tba_groups( $s ) {
+
+		$out = array();
+
+		if ( empty( $s['tba_items'] ) || ! is_array( $s['tba_items'] ) ) {
+			return $out;
+		}
+
+		foreach ( $s['tba_items'] as $i => $row ) {
+
+			$title = isset( $row['tba_title'] ) ? trim( (string) $row['tba_title'] ) : '';
+
+			if ( '' === $title ) {
+				continue;
+			}
+
+			$when = ! empty( $row['tba_date'] ) ? strtotime( (string) $row['tba_date'] . ' UTC' ) : false;
+			$at   = $when ? (int) $when : 4102444800; // no date: after everything (year 2100)
+
+			$key = 'tba-' . sanitize_title( $title );
+			if ( isset( $out[ $key ] ) ) {
+				$key .= '-' . ( $i + 1 );
+			}
+
+			$out[ $key ] = array(
+				'tba'   => true,
+				'label' => $title,
+				'badge' => isset( $row['tba_badge'] ) ? trim( (string) $row['tba_badge'] ) : '',
+				'text'  => isset( $row['tba_text'] ) ? trim( (string) $row['tba_text'] ) : '',
+				'nav'   => isset( $row['tba_nav'] ) && 'yes' === $row['tba_nav'],
+				'first' => $at,
+				'last'  => $at,
+				'items' => array(),
+			);
+		}
+
+		uasort( $out, function ( $a, $b ) {
+			return $a['first'] <=> $b['first'];
+		} );
+
+		return $out;
+	}
+}
+
+if ( ! function_exists( 'cr_sched_merge_tba' ) ) {
+	/** Put the "to be announced" groups among the real ones, by date. */
+	function cr_sched_merge_tba( $groups, $tba ) {
+
+		if ( ! $tba ) {
+			return $groups;
+		}
+
+		$merged = array();
+
+		foreach ( $groups as $key => $group ) {
+			$start = ( PHP_INT_MAX === $group['first'] ) ? PHP_INT_MAX - 1 : (int) $group['first'];
+			foreach ( $tba as $tkey => $t ) {
+				if ( $t['first'] < $start ) {
+					$merged[ $tkey ] = $t;
+					unset( $tba[ $tkey ] );
+				}
+			}
+			$merged[ $key ] = $group;
+		}
+
+		foreach ( $tba as $tkey => $t ) {
+			$merged[ $tkey ] = $t;
+		}
+
+		return $merged;
+	}
+}
+
+if ( ! function_exists( 'cr_sched_find_schedule' ) ) {
+	/** The saved settings of the first Teaching Schedule widget in an Elementor tree, or null. */
+	function cr_sched_find_schedule( $elements ) {
+
+		foreach ( (array) $elements as $element ) {
+
+			if ( ! is_array( $element ) ) {
+				continue;
+			}
+
+			if ( isset( $element['widgetType'] ) && 'cr-teaching-schedule' === $element['widgetType'] ) {
+				return ( isset( $element['settings'] ) && is_array( $element['settings'] ) ) ? $element['settings'] : array();
+			}
+
+			$found = empty( $element['elements'] ) ? null : cr_sched_find_schedule( $element['elements'] );
+
+			if ( null !== $found ) {
+				return $found;
+			}
+		}
+
+		return null;
+	}
+}
+
+if ( ! function_exists( 'cr_sched_page_settings' ) ) {
+	/**
+	 * What the Teaching Schedule widget on another page is set to, so that a
+	 * list elsewhere shows the same query and the same tours to be announced.
+	 * These are the raw saved settings: Elementor leaves out a value that was
+	 * never changed, so the defaults that matter are put back here.
+	 */
+	function cr_sched_page_settings( $post_id ) {
+
+		$post_id = absint( $post_id );
+
+		if ( ! $post_id || ! class_exists( '\Elementor\Plugin' ) || 'publish' !== get_post_status( $post_id ) ) {
+			return array();
+		}
+
+		try {
+			$document = \Elementor\Plugin::$instance->documents->get( $post_id );
+			$settings = $document ? cr_sched_find_schedule( $document->get_elements_data() ) : null;
+		} catch ( \Throwable $e ) {
+			cr_sched_catch_throwable( 'page-settings', $e );
+			return array();
+		}
+
+		if ( null === $settings ) {
+			return array();
+		}
+
+		if ( ! empty( $settings['tba_items'] ) && is_array( $settings['tba_items'] ) ) {
+			foreach ( $settings['tba_items'] as $i => $row ) {
+				$settings['tba_items'][ $i ] = array_merge(
+					array(
+						'tba_title' => __( 'Europe', 'cr-teaching-schedule' ),
+						'tba_badge' => __( 'Dates to be announced', 'cr-teaching-schedule' ),
+						'tba_nav'   => 'yes',
+					),
+					(array) $row
+				);
+			}
+		}
+
+		return $settings;
+	}
+}
+
+/* ========================================================================== *
+ * 1b. KEEPING CACHED PAGES FRESH
+ *
+ * Pages that show the schedule carry the LiteSpeed tag cr_sched. When a
+ * teaching, the journey dates or an Elementor page is saved, every page with
+ * that tag is rebuilt on its next visit. Without LiteSpeed these do nothing.
+ * ========================================================================== */
+
+if ( ! function_exists( 'cr_sched_tag_page' ) ) {
+	function cr_sched_tag_page() {
+		do_action( 'litespeed_tag_add', 'cr_sched' );
+	}
+}
+
+if ( ! function_exists( 'cr_sched_purge_pages' ) ) {
+	function cr_sched_purge_pages() {
+		do_action( 'litespeed_purge', 'cr_sched' );
+	}
+}
+
+foreach ( array( 'created-item', 'updated-item', 'delete-item' ) as $cr_sched_event ) {
+	add_action( 'jet-engine/custom-content-types/' . $cr_sched_event . '/schedule', 'cr_sched_purge_pages', 10, 0 );
+}
+unset( $cr_sched_event );
+
+add_action( 'update_option_cr_sched_journey_dates', 'cr_sched_purge_pages', 10, 0 );
+add_action( 'elementor/document/after_save', 'cr_sched_purge_pages', 10, 0 );
 
 /* ========================================================================== *
  * 1c. HOW ONE TEACHING IS WRITTEN OUT
@@ -3106,80 +3292,6 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 				$this->end_controls_section();
 			}
 
-			/**
-			 * The "to be announced" blocks as groups, each with the date that
-			 * places it in the year (or the very end when no date is given).
-			 */
-			private function cr_tba_groups( $s ) {
-
-				$out = array();
-
-				if ( empty( $s['tba_items'] ) || ! is_array( $s['tba_items'] ) ) {
-					return $out;
-				}
-
-				foreach ( $s['tba_items'] as $i => $row ) {
-
-					$title = isset( $row['tba_title'] ) ? trim( (string) $row['tba_title'] ) : '';
-
-					if ( '' === $title ) {
-						continue;
-					}
-
-					$when = ! empty( $row['tba_date'] ) ? strtotime( (string) $row['tba_date'] . ' UTC' ) : false;
-					$at   = $when ? (int) $when : 4102444800; // no date: after everything (year 2100)
-
-					$key = 'tba-' . sanitize_title( $title );
-					if ( isset( $out[ $key ] ) ) {
-						$key .= '-' . ( $i + 1 );
-					}
-
-					$out[ $key ] = array(
-						'tba'   => true,
-						'label' => $title,
-						'badge' => isset( $row['tba_badge'] ) ? trim( (string) $row['tba_badge'] ) : '',
-						'text'  => isset( $row['tba_text'] ) ? trim( (string) $row['tba_text'] ) : '',
-						'nav'   => isset( $row['tba_nav'] ) && 'yes' === $row['tba_nav'],
-						'first' => $at,
-						'last'  => $at,
-						'items' => array(),
-					);
-				}
-
-				uasort( $out, function ( $a, $b ) {
-					return $a['first'] <=> $b['first'];
-				} );
-
-				return $out;
-			}
-
-			/** Put the "to be announced" groups among the real ones, by date. */
-			private function cr_merge_tba( $groups, $tba ) {
-
-				if ( ! $tba ) {
-					return $groups;
-				}
-
-				$merged = array();
-
-				foreach ( $groups as $key => $group ) {
-					$start = ( PHP_INT_MAX === $group['first'] ) ? PHP_INT_MAX - 1 : (int) $group['first'];
-					foreach ( $tba as $tkey => $t ) {
-						if ( $t['first'] < $start ) {
-							$merged[ $tkey ] = $t;
-							unset( $tba[ $tkey ] );
-						}
-					}
-					$merged[ $key ] = $group;
-				}
-
-				foreach ( $tba as $tkey => $t ) {
-					$merged[ $tkey ] = $t;
-				}
-
-				return $merged;
-			}
-
 			private function cr_style_empty() {
 
 				$this->cr_section( 'style_empty', __( 'Nothing found message', 'cr-teaching-schedule' ) );
@@ -3256,7 +3368,7 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 
 				$sub_group = ( ! empty( $s['sub_group_by'] ) && 'country' === $group_by ) ? $s['sub_group_by'] : 'none';
 				$groups    = cr_sched_group_rows( $items, $group_by, $other, $sub_group );
-				$groups    = $this->cr_merge_tba( $groups, $this->cr_tba_groups( $s ) );
+				$groups    = cr_sched_merge_tba( $groups, cr_sched_tba_groups( $s ) );
 
 				$classes = array( 'cr-sched' );
 
@@ -3449,10 +3561,12 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 	if ( ! class_exists( 'CR_Teaching_Itinerary_Widget' ) ) {
 
 		/**
-		 * The itinerary on its own, to place anywhere on the page. Unchanged
-		 * from 1.1.1, so a page that uses it keeps every setting.
+		 * The itinerary on its own, to place anywhere on the schedule page, or
+		 * on another page such as the home page (see Schedule page).
 		 */
 		class CR_Teaching_Itinerary_Widget extends \Elementor\Widget_Base {
+
+			use CR_Sched_Controls;
 
 			public function get_name() {
 				return 'cr-teaching-itinerary';
@@ -3516,7 +3630,7 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 
 			protected function register_controls() {
 
-				foreach ( array( 'cr_controls', 'cr_style_box', 'cr_style_title', 'cr_style_links' ) as $section ) {
+				foreach ( array( 'cr_controls', 'cr_style_box', 'cr_style_title', 'cr_style_links', 'cr_style_dates' ) as $section ) {
 					try {
 						$this->$section();
 					} catch ( \Throwable $e ) {
@@ -3539,6 +3653,17 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 						'type'        => \Elementor\Controls_Manager::TEXT,
 						'default'     => 'main',
 						'description' => __( 'Must match the Schedule name set in the Teaching Schedule widget on this page.', 'cr-teaching-schedule' ),
+					)
+				);
+
+				$this->add_control(
+					'source_page',
+					array(
+						'label'       => __( 'Schedule page', 'cr-teaching-schedule' ),
+						'type'        => \Elementor\Controls_Manager::URL,
+						'options'     => false,
+						'default'     => array( 'url' => '' ),
+						'description' => __( 'Only when this list stands on another page than the schedule, such as the home page. The list then follows the schedule on that page, and each country links to its place there.', 'cr-teaching-schedule' ),
 					)
 				);
 
@@ -3587,6 +3712,12 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 						'description'  => __( 'Worth turning on: a country visited twice appears twice, and the dates are what tells the two apart.', 'cr-teaching-schedule' ),
 					)
 				);
+
+				$this->cr_switch( 'full_months', __( 'Write the months in full', 'cr-teaching-schedule' ), '', array( 'condition' => array( 'show_range' => 'yes' ) ) );
+				$this->cr_switch( 'hide_year', __( 'Leave the year out of the dates', 'cr-teaching-schedule' ), '', array( 'condition' => array( 'show_range' => 'yes' ) ) );
+				$this->cr_switch( 'one_line', __( 'Country and dates on one line', 'cr-teaching-schedule' ), '', array( 'condition' => array( 'show_range' => 'yes' ) ) );
+				$this->cr_text( 'separator', __( 'Between country and dates', 'cr-teaching-schedule' ), '|', array( 'condition' => array( 'show_range' => 'yes', 'one_line' => 'yes' ) ) );
+				$this->cr_switch( 'hide_past', __( 'Hide visits that are over', 'cr-teaching-schedule' ), '' );
 
 				$this->add_control(
 					'title',
@@ -3929,6 +4060,15 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 				$this->end_controls_section();
 			}
 
+			private function cr_style_dates() {
+
+				$this->cr_section( 'style_dates', __( 'Dates', 'cr-teaching-schedule' ) );
+				$this->cr_part_controls( 'dates', '{{WRAPPER}} .cr-itinerary__dates', array( 'hover' => '{{WRAPPER}} .cr-itinerary__link:hover .cr-itinerary__dates' ) );
+				$this->add_control( 'sep_heading', array( 'label' => __( 'Sign between country and dates', 'cr-teaching-schedule' ), 'type' => \Elementor\Controls_Manager::HEADING, 'separator' => 'before' ) );
+				$this->cr_part_controls( 'sep', '{{WRAPPER}} .cr-itinerary__sep', array( 'background' => false, 'border' => false, 'radius' => false, 'shadow' => false, 'padding' => false ) );
+				$this->end_controls_section();
+			}
+
 			protected function render() {
 				try {
 					$this->cr_render_itinerary();
@@ -3943,7 +4083,22 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 				$schedule = ! empty( $s['schedule_id'] ) ? sanitize_title( $s['schedule_id'] ) : 'main';
 				$group_by = ! empty( $s['group_by'] ) ? $s['group_by'] : 'country';
 				$other    = ! empty( $s['other_label'] ) ? $s['other_label'] : __( 'Not yet placed', 'cr-teaching-schedule' );
-				$items    = cr_sched_rows( ! empty( $s['query_id'] ) ? $s['query_id'] : 0 );
+				$query    = ! empty( $s['query_id'] ) ? $s['query_id'] : 0;
+				$base     = '';
+				$source   = array();
+
+				// On another page than the schedule: follow the schedule there.
+				if ( ! empty( $s['source_page']['url'] ) ) {
+					$base   = strtok( (string) $s['source_page']['url'], '#' );
+					$source = cr_sched_page_settings( url_to_postid( $base ) );
+
+					if ( $source ) {
+						$query    = ! empty( $source['query_id'] ) ? $source['query_id'] : $query;
+						$schedule = ! empty( $source['schedule_id'] ) ? sanitize_title( $source['schedule_id'] ) : 'main';
+					}
+				}
+
+				$items = cr_sched_rows( $query );
 
 				if ( empty( $items ) ) {
 					if ( class_exists( '\Elementor\Plugin' ) && isset( \Elementor\Plugin::$instance->editor ) && \Elementor\Plugin::$instance->editor->is_edit_mode() ) {
@@ -3953,7 +4108,20 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 				}
 
 				$groups  = cr_sched_group_rows( $items, $group_by, $other, 'none' );
+
+				if ( $source && 'country' === $group_by ) {
+					$groups = cr_sched_merge_tba( $groups, cr_sched_tba_groups( $source ) );
+				}
+
+				$inline  = $this->cr_on( $s, 'one_line' );
+				$month   = $this->cr_on( $s, 'full_months' ) ? 'F' : 'M';
+				$year    = ! $this->cr_on( $s, 'hide_year' );
+				$today   = wp_date( 'Y-m-d' );
 				$classes = array( 'cr-itinerary' );
+
+				if ( $inline ) {
+					$classes[] = 'cr-itinerary--inline';
+				}
 
 				if ( $this->cr_on( $s, 'sticky' ) ) {
 					$classes[] = 'cr-itinerary--sticky';
@@ -3974,12 +4142,31 @@ add_action( 'elementor/widgets/register', function ( $widgets_manager ) {
 
 				foreach ( $groups as $key => $group ) {
 
-					$nav_dates = $this->cr_on( $s, 'show_range' ) ? cr_sched_date_range( $group['first'], $group['last'] ) : '';
+					$tba = ! empty( $group['tba'] );
+
+					if ( $tba && empty( $group['nav'] ) ) {
+						continue;
+					}
+
+					if ( ! $tba && $this->cr_on( $s, 'hide_past' ) && $group['last'] && wp_date( 'Y-m-d', $group['last'] ) < $today ) {
+						continue;
+					}
+
+					$nav_dates = '';
+
+					if ( $this->cr_on( $s, 'show_range' ) ) {
+						$nav_dates = $tba ? $group['badge'] : cr_sched_date_range( $group['first'], $group['last'], $month, $year );
+					}
+
+					$sep = ( $inline && $nav_dates && isset( $s['separator'] ) ) ? trim( (string) $s['separator'] ) : '';
+					$gap = ( $inline && $nav_dates ) ? '<span class="cr-itinerary__sep"> ' . ( '' !== $sep ? esc_html( $sep ) . ' ' : '' ) . '</span>' : '';
 
 					printf(
-						'<a class="cr-itinerary__link" href="#%1$s" data-group="%1$s"><span class="cr-itinerary__label">%2$s</span>%3$s</a>',
+						'<a class="cr-itinerary__link" href="%1$s" data-group="%2$s"><span class="cr-itinerary__label">%3$s</span>%4$s%5$s</a>',
+						esc_url( $base . '#cr-sched-' . $schedule . '-' . $key ),
 						esc_attr( 'cr-sched-' . $schedule . '-' . $key ),
 						esc_html( $group['label'] ),
+						$gap,
 						$nav_dates ? '<span class="cr-itinerary__dates">' . esc_html( $nav_dates ) . '</span>' : ''
 					);
 				}

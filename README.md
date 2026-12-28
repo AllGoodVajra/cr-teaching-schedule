@@ -11,7 +11,10 @@ The design is built in, and every part can be changed in the Elementor
 spacing and icons.
 
 The plugin also contains the **Teaching Itinerary** widget (a country list that
-jumps to each country in the schedule).
+jumps to each country in the schedule). On another page, such as the home page,
+set **Schedule page** and it follows the schedule there: same countries, dates
+and tours to be announced, each linked to its place. Saving a teaching refreshes
+the cached pages (LiteSpeed).
 
 ## Installing the first time
 
